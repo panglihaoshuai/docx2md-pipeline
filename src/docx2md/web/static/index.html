@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>docx2md Local UI</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <header>
+      <h1>docx2md Local UI</h1>
+      <div class="api-key">
+        <label>DeepSeek API Key</label>
+        <input id="apiKey" type="password" placeholder="sk-..." />
+      </div>
+    </header>
+
+    <main>
+      <section class="drop-zone" id="dropZone">
+        <p>Drag and drop .docx files here</p>
+        <input id="fileInput" type="file" accept=".docx" multiple />
+      </section>
+
+      <section class="queue" id="queue">
+        <h2>Queue</h2>
+        <div id="jobList"></div>
+      </section>
+
+      <section class="results" id="results">
+        <h2>Risk Report</h2>
+        <div class="outputs" id="outputsBox">
+          <div class="outputs-title">Output Files</div>
+          <div id="outputsList" class="outputs-list">No job selected.</div>
+        </div>
+        <div id="riskList"></div>
+        <button id="repairBtn" disabled>Get Repair Suggestions</button>
+        <pre id="repairOutput"></pre>
+      </section>
+    </main>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>
