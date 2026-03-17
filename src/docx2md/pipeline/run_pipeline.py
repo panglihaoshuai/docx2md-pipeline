@@ -25,6 +25,7 @@ from ..restoration.s3_integrity import generate_integrity_and_review
 from ..gates.hard_gates import evaluate_hard_gates
 from ..gates.scoring import score_and_route
 from ..gates.final_pack import build_final_pack
+from ..gates.quality_gate import run_s5_if_enabled
 
 
 ProgressCallback = Callable[[str, int, str], None]
@@ -43,7 +44,15 @@ def run_pipeline(
     output_dir: Path,
     progress_cb: Optional[ProgressCallback] = None,
 ) -> dict[str, str]:
-    """Run S1-S4 pipeline. Returns a dict with key output paths."""
+    """Run S1-S5 pipeline. Returns a dict with key output paths.
+
+    Stages:
+    - S1: Parse docx and extract bundles
+    - S2: Allocate blocks and build manifest
+    - S3: Convert to markdown and restore content
+    - S4: Quality gates and scoring
+    - S5: AI quality check (optional, requires LM Studio)
+    """
 
     def report(stage: str, percent: int, message: str) -> None:
         if progress_cb:
@@ -54,12 +63,14 @@ def run_pipeline(
     s2_dir = output_dir / "s2"
     s3_dir = output_dir / "s3"
     s4_dir = output_dir / "s4"
+    s5_dir = output_dir / "s5"
     final_dir = output_dir / "final"
 
     _safe_mkdir(s1_dir)
     _safe_mkdir(s2_dir)
     _safe_mkdir(s3_dir)
     _safe_mkdir(s4_dir)
+    _safe_mkdir(s5_dir)
     _safe_mkdir(final_dir)
 
     # S1
@@ -169,6 +180,10 @@ def run_pipeline(
     report("S4", 95, "Building final pack")
     build_final_pack(output_dir)
 
+    # S5: AI Quality Check (optional)
+    report("S5", 97, "Running AI quality check")
+    s5_result = run_s5_if_enabled(output_dir, verbose=True)
+
     report("S4", 98, "Preparing user output")
     _prepare_user_output(doc_path, output_dir, s2_dir, s3_dir)
 
@@ -179,6 +194,7 @@ def run_pipeline(
         "s2_dir": str(s2_dir),
         "s3_dir": str(s3_dir),
         "s4_dir": str(s4_dir),
+        "s5_dir": str(output_dir / "s5"),
         "final_dir": str(final_dir),
     }
 
