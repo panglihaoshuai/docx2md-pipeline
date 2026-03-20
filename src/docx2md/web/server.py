@@ -382,6 +382,14 @@ def get_results(job_id: str) -> JSONResponse:
     risks = _load_risks(job)
     integrity = _load_json(output_dir / "s3" / "integrity_report.json")
     review_list = _load_json(output_dir / "s3" / "review_list.json")
+
+    # Load S5 quality report if available
+    s5_quality_report = _load_json(output_dir / "s5" / "quality_report.json")
+    s5_fixed_md = None
+    s5_fixed_md_path = output_dir / "s5" / "fixed.md"
+    if s5_fixed_md_path.exists():
+        s5_fixed_md = str(s5_fixed_md_path)
+
     return JSONResponse(
         {
             "output_dir": str(output_dir),
@@ -393,10 +401,17 @@ def get_results(job_id: str) -> JSONResponse:
                 "review_list": str(output_dir / "s3" / "review_list.json"),
                 "final_dir": str(output_dir / "final"),
                 "audit_report": str(output_dir / "_meta" / "audit.json"),
+                # S5 outputs
+                "s5_quality_report": str(output_dir / "s5" / "quality_report.json")
+                if s5_quality_report
+                else None,
+                "s5_fixed_md": s5_fixed_md,
             },
             "risks": risks,
             "integrity_report": integrity,
             "review_list": review_list,
+            # S5 quality report data
+            "s5_quality_report": s5_quality_report,
         }
     )
 

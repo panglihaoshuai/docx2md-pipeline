@@ -93,7 +93,7 @@ function renderJobs(jobs) {
     if (job.status === "done" && job.output_dir) {
       const outDiv = document.createElement("div");
       outDiv.className = "job-output";
-      outDiv.textContent = `Output: ${job.output_dir}`;
+      outDiv.innerHTML = `📁 <strong>输出目录:</strong> <code style="font-size: 11px;">${job.output_dir}</code>`;
       div.appendChild(outDiv);
     }
 
@@ -125,33 +125,89 @@ function renderOutputs(data) {
     outputsList.textContent = "No outputs available.";
     return;
   }
+  
+  const outputDir = document.getElementById("outputDir");
   const outputs = data.outputs;
   const lines = [];
+  
+  // Show output directory prominently
   if (data.output_dir) {
-    lines.push(`Output root: ${data.output_dir}`);
+    outputDir.textContent = data.output_dir;
+  } else {
+    outputDir.textContent = "Unknown";
   }
+  
+  // List all output files
   if (outputs.final_md) {
-    lines.push(`Final markdown: ${outputs.final_md}`);
+    lines.push(`📝 Final markdown:\n   ${outputs.final_md}`);
   }
-  if (outputs.pictures_dir) {
-    lines.push(`Pictures: ${outputs.pictures_dir}`);
-  }
-  if (outputs.final_dir) {
-    lines.push(`Final dir: ${outputs.final_dir}`);
-  }
-  if (outputs.audit_report) {
-    lines.push(`Audit report: ${outputs.audit_report}`);
+  if (outputs.s5_fixed_md) {
+    lines.push(`✨ S5 修复后 markdown:\n   ${outputs.s5_fixed_md}`);
   }
   if (outputs.restored_md) {
-    lines.push(`Restored markdown: ${outputs.restored_md}`);
+    lines.push(`📄 Restored markdown:\n   ${outputs.restored_md}`);
+  }
+  if (outputs.pictures_dir) {
+    lines.push(`🖼️  Pictures:\n   ${outputs.pictures_dir}`);
+  }
+  if (outputs.s5_quality_report) {
+    lines.push(`🔍 S5 Quality report:\n   ${outputs.s5_quality_report}`);
   }
   if (outputs.integrity_report) {
-    lines.push(`Integrity report: ${outputs.integrity_report}`);
+    lines.push(`✅ Integrity report:\n   ${outputs.integrity_report}`);
   }
   if (outputs.review_list) {
-    lines.push(`Review list: ${outputs.review_list}`);
+    lines.push(`📋 Review list:\n   ${outputs.review_list}`);
   }
-  outputsList.textContent = lines.join("\n");
+  
+  outputsList.textContent = lines.join("\n\n");
+  
+  // Render S5 quality report if available
+  renderS5QualityReport(data.s5_quality_report);
+}
+
+function renderS5QualityReport(s5Report) {
+  // Remove existing S5 section if any
+  const existing = document.getElementById("s5QualitySection");
+  if (existing) existing.remove();
+  
+  if (!s5Report) return;
+  
+  const resultsSection = document.getElementById("results");
+  const s5Div = document.createElement("div");
+  s5Div.id = "s5QualitySection";
+  s5Div.className = "s5-quality";
+  
+  const stats = s5Report.stats || {};
+  const status = s5Report.status || "unknown";
+  
+  let statusText = "✅ 通过";
+  let statusColor = "#4caf50";
+  if (status === "skipped") {
+    statusText = "⏭️ 跳过 (LM Studio 未运行)";
+    statusColor = "#ff9800";
+  } else if (status === "issues_found") {
+    statusText = "⚠️ 发现问题";
+    statusColor = "#ff5722";
+  }
+  
+  s5Div.innerHTML = `
+    <div class="s5-quality-summary">🔍 S5 AI 质量检查</div>
+    <div style="margin-bottom: 8px;">
+      <strong>状态:</strong> <span style="color: ${statusColor}">${statusText}</span>
+    </div>
+    <div style="font-size: 12px; color: #666;">
+      <div>📊 检查 Bundle: ${stats.total_bundles_checked || 0}</div>
+      <div>❌ 问题总数: ${stats.total_issues || 0} 
+        (高: ${stats.high_issues || 0} | 
+         中: ${stats.medium_issues || 0} | 
+         低: ${stats.low_issues || 0})</div>
+      <div>🔧 自动修复: ${stats.auto_fixed || 0}</div>
+      <div>👤 需人工处理: ${stats.manual_fix_required || 0}</div>
+    </div>
+  `;
+  
+  resultsSection.insertBefore(s5Div, document.getElementById("riskList"));
 }
 
 function renderRisks(risks) {

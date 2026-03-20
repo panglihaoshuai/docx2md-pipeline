@@ -140,6 +140,31 @@ main {
   margin-bottom: 6px;
 }
 
+.output-dir {
+  font-size: 14px;
+  font-weight: bold;
+  color: #1e1e1e;
+  background: #e8f5e9;
+  padding: 12px;
+  border-radius: 6px;
+  margin-bottom: 12px;
+  border-left: 4px solid #4caf50;
+  word-break: break-all;
+}
+
+.s5-quality {
+  margin-top: 12px;
+  padding: 10px;
+  background: #fff3e0;
+  border-radius: 6px;
+  border-left: 4px solid #ff9800;
+}
+
+.s5-quality-summary {
+  font-weight: bold;
+  margin-bottom: 6px;
+}
+
 .outputs-list {
   font-size: 12px;
   line-height: 1.4;
