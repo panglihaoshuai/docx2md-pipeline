@@ -61,10 +61,13 @@ def _timestamp() -> str:
 def _default_output_dir(input_path: Path) -> Path:
     base = OUTPUT_ROOT
     name = _sanitize_filename(input_path.stem)
-    out_dir = base / name
+    # Use datetime timestamp for unique naming
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    out_dir = base / f"{name}_{timestamp}"
+    # Ensure uniqueness
     counter = 2
     while out_dir.exists():
-        out_dir = base / f"{name}_{counter}"
+        out_dir = base / f"{name}_{timestamp}_{counter}"
         counter += 1
     return out_dir
 

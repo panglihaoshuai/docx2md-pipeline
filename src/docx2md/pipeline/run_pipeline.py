@@ -189,6 +189,21 @@ def run_pipeline(
 
     report("S4", 100, "Done")
 
+    # FINAL OUTPUT VERIFICATION: Confirm the final markdown file exists and is valid
+    final_md_verify = output_dir / f"{output_dir.name}.md"
+    if not final_md_verify.exists():
+        raise RuntimeError(
+            f"CRITICAL: Final output file does not exist: {final_md_verify}. "
+            f"Pipeline completed but output was not generated."
+        )
+
+    final_md_size = final_md_verify.stat().st_size
+    if final_md_size == 0:
+        raise RuntimeError(
+            f"CRITICAL: Final output file is empty (0 bytes): {final_md_verify}. "
+            f"Pipeline completed but generated empty output."
+        )
+
     return {
         "s1_dir": str(s1_dir),
         "s2_dir": str(s2_dir),
@@ -196,6 +211,9 @@ def run_pipeline(
         "s4_dir": str(s4_dir),
         "s5_dir": str(output_dir / "s5"),
         "final_dir": str(final_dir),
+        "final_md": str(final_md_verify),
+        "final_md_size": final_md_size,
+        "output_verified": True,
     }
 
 
@@ -216,6 +234,21 @@ def _prepare_user_output(
 
     final_md_path = output_dir / f"{final_name}.md"
     final_md_path.write_text(content, encoding="utf-8")
+
+    # CRITICAL: Verify file was actually created
+    if not final_md_path.exists():
+        raise RuntimeError(
+            f"OUTPUT VERIFICATION FAILED: Expected file was not created: {final_md_path}. "
+            f"This is a critical error - the pipeline claimed to generate output but the file does not exist."
+        )
+
+    # Additional verification: check file size is > 0
+    file_size = final_md_path.stat().st_size
+    if file_size == 0:
+        raise RuntimeError(
+            f"OUTPUT VERIFICATION FAILED: Generated file is empty (0 bytes): {final_md_path}. "
+            f"The file exists but contains no data."
+        )
 
     pictures_dir = output_dir / "picturs"
     pictures_dir.mkdir(parents=True, exist_ok=True)
