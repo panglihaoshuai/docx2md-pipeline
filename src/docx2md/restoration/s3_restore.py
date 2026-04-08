@@ -37,6 +37,10 @@ def _normalize_payload_ref(payload_ref: str | None, base_dir: Path) -> str | Non
 
 def _render_table(strategy: str, summary: str, payload_ref: str | None) -> str:
     if strategy == "markdown_table":
+        if payload_ref:
+            table_path = Path(payload_ref)
+            if table_path.exists():
+                return table_path.read_text(encoding="utf-8")
         return f"| {summary} |\n| --- |"
     if strategy == "html_table":
         return f"<table><tr><td>{summary}</td></tr></table>"
@@ -45,6 +49,17 @@ def _render_table(strategy: str, summary: str, payload_ref: str | None) -> str:
             return f"![]({payload_ref})"
         return "<!--TABLE_EXPORT_MISSING-->"
     return "<!--TABLE_REVIEW_ONLY-->"
+
+
+def _render_formula(strategy: str, payload_ref: str | None, summary: str) -> str:
+    formula_text = summary
+    if payload_ref:
+        payload_path = Path(payload_ref)
+        if payload_path.exists():
+            formula_text = payload_path.read_text(encoding="utf-8").strip()
+    if strategy == "latex_inline":
+        return f"${formula_text}$"
+    return f"$$\n{formula_text}\n$$"
 
 
 def restore_markdown(
@@ -83,8 +98,17 @@ def restore_markdown(
                 f"![]({normalized_ref})" if normalized_ref else "<!--IMAGE_MISSING-->"
             )
         elif block.get("block_type") == "table":
-            normalized_ref = _normalize_payload_ref(payload_ref, base_dir)
-            replacement = _render_table(strategy, summary, normalized_ref)
+            table_ref = (
+                payload_ref
+                if strategy == "markdown_table"
+                else _normalize_payload_ref(payload_ref, base_dir)
+            )
+            replacement = _render_table(strategy, summary, table_ref)
+        elif block.get("field_label") == "formula" and strategy in (
+            "latex_inline",
+            "latex_block",
+        ):
+            replacement = _render_formula(strategy, payload_ref, summary)
         else:
             replacement = "<!--BLOCK_REVIEW_ONLY-->"
 

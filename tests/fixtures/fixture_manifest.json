@@ -1,0 +1,41 @@
+{
+  "schema_version": "1",
+  "samples": [
+    {
+      "id": "sample-docx-basic",
+      "path": "tests/fixtures/sample.docx",
+      "kind": "docx",
+      "purpose": "basic DOCX routing and regression guardrail"
+    },
+    {
+      "id": "sample-pdf-digital",
+      "path": "tests/fixtures/sample.pdf",
+      "kind": "pdf",
+      "purpose": "born-digital deterministic PDF path"
+    },
+    {
+      "id": "sample-pdf-table",
+      "path": "tests/fixtures/sample-table.pdf",
+      "kind": "pdf",
+      "purpose": "table-heavy PDF placeholder"
+    },
+    {
+      "id": "sample-pdf-formula",
+      "path": "tests/fixtures/sample-formula.pdf",
+      "kind": "pdf",
+      "purpose": "formula-heavy PDF placeholder"
+    },
+    {
+      "id": "sample-pdf-scanned",
+      "path": "tests/fixtures/sample-scanned.pdf",
+      "kind": "pdf",
+      "purpose": "scanned/image-only PDF placeholder"
+    },
+    {
+      "id": "sample-pdf-invalid",
+      "path": "tests/fixtures/sample-invalid.pdf",
+      "kind": "pdf",
+      "purpose": "invalid PDF failure-path placeholder"
+    }
+  ]
+}

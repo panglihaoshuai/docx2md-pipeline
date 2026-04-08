@@ -24,5 +24,13 @@ dev = [
     "ruff>=0.3.0",
 ]
 
+[project.scripts]
+# Single-file PDF converter (uses .venv-marker Python)
+# Usage: docx2md-pdf input.pdf [output_dir]
+docx2md-pdf = "docx2md.pipeline.batch:batch_run_pipeline"
+# Batch converter — specify files or directories
+# Usage: docx2md-batch input_dir output_dir [--glob "*.pdf"]
+docx2md-batch = "docx2md.pipeline.batch:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]

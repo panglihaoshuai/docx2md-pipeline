@@ -61,3 +61,20 @@ temp/
 
 # Project specific
 .sisyphus/
+
+# Marker PDF (local source shadows pip package)
+marker/
+
+# OpenDataLoader PDF (deprecated)
+opendataloader-pdf/
+
+# Virtual environments
+.venv-marker/
+
+# Temporary test/diagnostic directories
+tmp_*/
+test_formula*.pdf
+debug_*.py
+
+# Output directories
+output/

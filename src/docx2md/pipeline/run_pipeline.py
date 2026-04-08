@@ -13,10 +13,24 @@ from ..extraction.allocator import allocate_blocks
 from ..extraction.s2_materialize import materialize_stub_and_converter_input
 from ..extraction.s2_manifest import build_manifest, write_rewrite_audit_snapshot
 
-from ..conversion.markitdown_wrapper import convert_docx_to_md
+from ..conversion.marker_wrapper import (
+    MarkerExecutionError,
+    convert_pdf_to_artifacts,
+)
+from ..conversion.docx_formula_adapter import (
+    apply_formula_occurrences,
+    extract_docx_formula_occurrences,
+)
+from ..conversion.pdf_adapter import adapt_pdf_outputs
 from ..conversion.placeholder_scan import (
     write_placeholder_status,
     scan_placeholders,
+)
+from ..preflight import (
+    MarkerAvailabilityError,
+    describe_pdf_mode,
+    get_pdf_preflight_config,
+    require_pdf_preflight,
 )
 
 from ..restoration.s3_restore import restore_markdown
@@ -26,9 +40,16 @@ from ..gates.hard_gates import evaluate_hard_gates
 from ..gates.scoring import score_and_route
 from ..gates.final_pack import build_final_pack
 from ..gates.quality_gate import run_s5_if_enabled
+from .engine import resolve_engine
 
 
 ProgressCallback = Callable[[str, int, str], None]
+
+
+def _convert_docx_to_md(docx_path: Path, output_path: Path) -> None:
+    from ..conversion.markitdown_wrapper import convert_docx_to_md
+
+    convert_docx_to_md(docx_path, output_path)
 
 
 def _safe_mkdir(path: Path) -> None:
@@ -43,7 +64,7 @@ def run_pipeline(
     doc_path: Path,
     output_dir: Path,
     progress_cb: Optional[ProgressCallback] = None,
-) -> dict[str, str]:
+) -> dict[str, object]:
     """Run S1-S5 pipeline. Returns a dict with key output paths.
 
     Stages:
@@ -57,6 +78,9 @@ def run_pipeline(
     def report(stage: str, percent: int, message: str) -> None:
         if progress_cb:
             progress_cb(stage, percent, message)
+
+    engine = resolve_engine(doc_path)
+    pdf_mode = None
 
     _safe_mkdir(output_dir)
     s1_dir = output_dir / "s1"
@@ -73,59 +97,124 @@ def run_pipeline(
     _safe_mkdir(s5_dir)
     _safe_mkdir(final_dir)
 
-    # S1
-    report("S1", 5, "Parsing docx")
-    parse_result = parse_docx(doc_path)
-    bundles, defects = process_images_and_validate(doc_path, parse_result)
-    parse_result.bundles = bundles
-    parse_result.defects = defects
-    export_debug_snapshot(parse_result, s1_dir / "s1_debug_snapshot.json")
+    if engine == "docx":
+        # S1
+        report("S1", 5, "Parsing docx")
+        parse_result = parse_docx(doc_path)
+        bundles, defects = process_images_and_validate(doc_path, parse_result)
+        parse_result.bundles = bundles
+        parse_result.defects = defects
+        export_debug_snapshot(parse_result, s1_dir / "s1_debug_snapshot.json")
 
-    # S2
-    report("S2", 25, "Allocating blocks")
-    assets_dir = s2_dir / "assets"
-    _safe_mkdir(assets_dir / "images")
-    _safe_mkdir(assets_dir / "tables")
-    allocations = allocate_blocks(
-        doc_path, bundles, assets_dir, parse_result.source_fingerprint
-    )
-    allocations_path = s2_dir / "block_allocations.json"
-    allocations_path.write_text(
-        json.dumps([a.__dict__ for a in allocations], ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+        # S2
+        report("S2", 25, "Allocating blocks")
+        assets_dir = s2_dir / "assets"
+        _safe_mkdir(assets_dir / "images")
+        _safe_mkdir(assets_dir / "tables")
+        allocations = allocate_blocks(
+            doc_path, bundles, assets_dir, parse_result.source_fingerprint
+        )
+        allocations_path = s2_dir / "block_allocations.json"
+        allocations_path.write_text(
+            json.dumps([a.__dict__ for a in allocations], ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
 
-    report("S2", 40, "Materializing stub")
-    materialize_stub_and_converter_input(
-        doc_path=doc_path,
-        allocations_path=allocations_path,
-        output_dir=s2_dir,
-        source_fingerprint=parse_result.source_fingerprint,
-    )
+        report("S2", 40, "Materializing stub")
+        materialize_stub_and_converter_input(
+            doc_path=doc_path,
+            allocations_path=allocations_path,
+            output_dir=s2_dir,
+            source_fingerprint=parse_result.source_fingerprint,
+        )
 
-    report("S2", 55, "Writing manifest")
-    build_manifest(
-        blocks_path=s2_dir / "blocks.json",
-        allocations_path=allocations_path,
-        converter_input_ref=s2_dir / "converter_source.docx",
-        output_path=s2_dir / "manifest.json",
-    )
-    write_rewrite_audit_snapshot(
-        blocks_path=s2_dir / "blocks.json",
-        allocations_path=allocations_path,
-        stub_path=s2_dir / "content.stub.md",
-        output_path=s2_dir / "rewrite_audit.json",
-    )
+        report("S2", 55, "Writing manifest")
+        build_manifest(
+            blocks_path=s2_dir / "blocks.json",
+            allocations_path=allocations_path,
+            converter_input_ref=s2_dir / "converter_source.docx",
+            output_path=s2_dir / "manifest.json",
+        )
+        write_rewrite_audit_snapshot(
+            blocks_path=s2_dir / "blocks.json",
+            allocations_path=allocations_path,
+            stub_path=s2_dir / "content.stub.md",
+            output_path=s2_dir / "rewrite_audit.json",
+        )
 
-    # S3
-    report("S3", 65, "Converting docx")
-    convert_docx_to_md(s2_dir / "converter_source.docx", s3_dir / "converted.md")
+        # S3
+        report("S3", 65, "Converting docx")
+        _convert_docx_to_md(s2_dir / "converter_source.docx", s3_dir / "converted.md")
+        report("S3", 70, "Restoring DOCX formulas")
+        apply_formula_occurrences(
+            converted_path=s3_dir / "converted.md",
+            blocks_path=s2_dir / "blocks.json",
+            manifest_path=s2_dir / "manifest.json",
+            rewrite_audit_path=s2_dir / "rewrite_audit.json",
+            formulas_dir=s2_dir / "assets" / "formulas",
+            occurrences=extract_docx_formula_occurrences(doc_path),
+        )
+    else:
+        pdf_config = get_pdf_preflight_config()
+        pdf_mode = describe_pdf_mode(pdf_config)
+        if not pdf_config.enabled:
+            raise RuntimeError(
+                "PDF processing is disabled. Set DOCX2MD_PDF_ENABLED=true to enable the PDF engine."
+            )
+        try:
+            require_pdf_preflight(pdf_config)
+        except MarkerAvailabilityError as exc:
+            raise RuntimeError(
+                f"PDF preflight failed: {exc.get_user_message()}"
+            ) from exc
+        report("S1", 5, "Running Marker on PDF")
+        raw_pdf_dir = s1_dir / "pdf_raw"
+        try:
+            wrapper_outputs = convert_pdf_to_artifacts(
+                doc_path,
+                raw_pdf_dir,
+                config=pdf_config,
+            )
+        except MarkerExecutionError as exc:
+            raise RuntimeError(f"PDF conversion failed: {exc}") from exc
+
+        try:
+            markdown_path = Path(wrapper_outputs["markdown_path"])
+        except KeyError as exc:
+            raise RuntimeError(
+                "PDF conversion wrapper returned incomplete outputs: "
+                "missing markdown_path"
+            ) from exc
+        json_path = None  # Marker does not produce JSON output
+        artifact_dir = Path(str(wrapper_outputs.get("artifact_dir", raw_pdf_dir)))
+
+        report("S2", 40, "Adapting PDF artifacts")
+        try:
+            adapt_pdf_outputs(
+                pdf_path=doc_path,
+                markdown_path=markdown_path,
+                json_path=json_path,
+                raw_output_dir=artifact_dir,
+                s2_dir=s2_dir,
+                s3_dir=s3_dir,
+            )
+        except RuntimeError as exc:
+            raise RuntimeError(f"PDF artifact adaptation failed: {exc}") from exc
     placeholder_status = write_placeholder_status(
         s3_dir / "converted.md", s3_dir / "placeholder_status.json"
     )
 
     # Survival check (second conversion)
-    convert_docx_to_md(s2_dir / "converter_source.docx", s3_dir / "converted.md")
+    if engine == "docx":
+        _convert_docx_to_md(s2_dir / "converter_source.docx", s3_dir / "converted.md")
+        apply_formula_occurrences(
+            converted_path=s3_dir / "converted.md",
+            blocks_path=s2_dir / "blocks.json",
+            manifest_path=s2_dir / "manifest.json",
+            rewrite_audit_path=s2_dir / "rewrite_audit.json",
+            formulas_dir=s2_dir / "assets" / "formulas",
+            occurrences=extract_docx_formula_occurrences(doc_path),
+        )
     placeholder_status_2 = scan_placeholders(
         (s3_dir / "converted.md").read_text(encoding="utf-8")
     )
@@ -205,6 +294,10 @@ def run_pipeline(
         )
 
     return {
+        "engine": engine,
+        "pdf_mode": pdf_mode,
+        "output_dir": str(output_dir),
+        "pictures_dir": str(output_dir / "picturs"),
         "s1_dir": str(s1_dir),
         "s2_dir": str(s2_dir),
         "s3_dir": str(s3_dir),

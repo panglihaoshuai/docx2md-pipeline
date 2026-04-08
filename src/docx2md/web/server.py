@@ -16,6 +16,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from ..pipeline.run_pipeline import run_pipeline
+from .paths import default_output_dir, sanitize_filename
+from .uploads import is_supported_upload_suffix, resolve_upload_engine
 
 
 ROOT_DIR = Path(__file__).resolve().parent
@@ -49,27 +51,12 @@ job_queue = deque()
 queue_lock = threading.Lock()
 
 
-def _sanitize_filename(name: str) -> str:
-    safe = "".join(c for c in name if c.isalnum() or c in ("_", "-"))
-    return safe or "file"
-
-
 def _timestamp() -> str:
     return datetime.utcnow().strftime("%Y%m%d_%H%M%S")
 
 
 def _default_output_dir(input_path: Path) -> Path:
-    base = OUTPUT_ROOT
-    name = _sanitize_filename(input_path.stem)
-    # Use datetime timestamp for unique naming
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    out_dir = base / f"{name}_{timestamp}"
-    # Ensure uniqueness
-    counter = 2
-    while out_dir.exists():
-        out_dir = base / f"{name}_{timestamp}_{counter}"
-        counter += 1
-    return out_dir
+    return default_output_dir(input_path, OUTPUT_ROOT)
 
 
 def _validate_output_dir(input_path: Path, out_dir: Optional[str]) -> Path:
@@ -145,12 +132,20 @@ def _worker_loop() -> None:
         _update_job(job_id, status="running", stage="S1", progress=0)
 
         try:
-            run_pipeline(
+            result = run_pipeline(
                 doc_path=Path(job["input_path"]),
                 output_dir=output_dir,
                 progress_cb=lambda s, p, m: _progress_cb(job_id_str, s, p, m),
             )
-            _update_job(job_id, status="done", progress=100, stage="S4")
+            _update_job(
+                job_id,
+                status="done",
+                progress=100,
+                stage="S4",
+                engine=result.get("engine", job.get("engine")),
+                pdf_mode=result.get("pdf_mode"),
+                result=result,
+            )
         except RuntimeError as exc:
             if str(exc) == "cancelled":
                 _update_job(job_id, status="cancelled")
@@ -195,12 +190,16 @@ async def upload(
     file: UploadFile = File(...), out_dir: Optional[str] = None
 ) -> JSONResponse:
     filename = file.filename or "upload.docx"
-    if not filename.lower().endswith(".docx"):
+    if not is_supported_upload_suffix(filename):
         raise HTTPException(
             status_code=400,
-            detail={"code": "INVALID_FILE", "message": "Only .docx files allowed"},
+            detail={
+                "code": "INVALID_FILE",
+                "message": "Only .docx and .pdf files are supported",
+            },
         )
 
+    engine = resolve_upload_engine(filename)
     upload_path = UPLOADS_DIR / f"{uuid.uuid4().hex}_{filename}"
     content = await file.read()
     if len(content) > 50 * 1024 * 1024:
@@ -221,6 +220,7 @@ async def upload(
         "progress": 0,
         "input_path": str(input_path),
         "output_dir": str(output_dir),
+        "engine": engine,
         "created_at": datetime.utcnow().isoformat(),
         "updated_at": datetime.utcnow().isoformat(),
         "message": "queued",
@@ -396,6 +396,8 @@ def get_results(job_id: str) -> JSONResponse:
     return JSONResponse(
         {
             "output_dir": str(output_dir),
+            "engine": job.get("engine"),
+            "pdf_mode": job.get("pdf_mode"),
             "outputs": {
                 "final_md": str(output_dir / f"{output_dir.name}.md"),
                 "restored_md": str(output_dir / "s3" / "restored.md"),
